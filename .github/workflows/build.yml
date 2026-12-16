@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -31,36 +31,25 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.13'
+          gradle-version: '9.3.1'
 
-      - name: Extract HyperSpring source
+      - name: Extract source
         shell: bash
         run: |
           set -euo pipefail
 
-          ARCHIVE="HyperSpring-source.zip"
-
-          if [ ! -f "$ARCHIVE" ]; then
-            echo "ERROR: $ARCHIVE not found"
-            exit 1
-          fi
-
+          test -f HyperSpring-source.zip
           mkdir -p source
-          unzip -oq "$ARCHIVE" -d source
+          unzip -oq HyperSpring-source.zip -d source
 
           PROJECT_DIR="$(find source -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: settings.gradle.kts not found"
-            exit 1
-          fi
-
+          test -n "$PROJECT_DIR"
           test -f "$PROJECT_DIR/app/build.gradle.kts"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found: $PROJECT_DIR"
 
-      - name: Fix deprecated Kotlin compiler configuration
+      - name: Update Android build configuration
         shell: bash
         run: |
           set -euo pipefail
@@ -70,23 +59,42 @@ jobs:
           import re
           from pathlib import Path
 
-          project = Path(os.environ["PROJECT_DIR"])
-          gradle_file = project / "app" / "build.gradle.kts"
+          root = Path(os.environ["PROJECT_DIR"])
 
-          content = gradle_file.read_text()
+          for path in root.rglob("*"):
+              if path.suffix not in (".gradle", ".kts", ".toml"):
+                  continue
 
-          pattern = r'(?m)^[ \t]*kotlinOptions\s*\{\s*jvmTarget\s*=\s*["\']17["\']\s*\}[ \t]*\n?'
+              text = path.read_text()
 
-          content, count = re.subn(pattern, "", content)
+              text = text.replace("8.13.2", "9.1.0")
+              text = text.replace("8.13.1", "9.1.0")
 
-          if count == 0:
-              if "compilerOptions" not in content:
-                  raise SystemExit(
-                      "ERROR: Old kotlinOptions setting was not found."
-                  )
-              print("Kotlin compiler configuration already updated.")
-          else:
-              content += """
+              text = re.sub(
+                  r'compileSdk\s*=\s*36\b',
+                  'compileSdk = 37',
+                  text
+              )
+
+              text = re.sub(
+                  r'compileSdk\s*\(\s*36\s*\)',
+                  'compileSdk(37)',
+                  text
+              )
+
+              path.write_text(text)
+
+          app_gradle = root / "app" / "build.gradle.kts"
+          text = app_gradle.read_text()
+
+          text = re.sub(
+              r'(?m)^[ \t]*kotlinOptions\s*\{\s*jvmTarget\s*=\s*["\']17["\']\s*\}[ \t]*\n?',
+              '',
+              text
+          )
+
+          if "compilerOptions" not in text:
+              text += """
 
           kotlin {
               compilerOptions {
@@ -96,13 +104,10 @@ jobs:
               }
           }
           """
-              gradle_file.write_text(content)
-              print("Updated deprecated Kotlin JVM target configuration.")
 
+          app_gradle.write_text(text)
+          print("Android build configuration updated.")
           PY
-
-          echo "Updated Gradle configuration:"
-          tail -n 15 "$PROJECT_DIR/app/build.gradle.kts"
 
       - name: Prepare Android SDK
         shell: bash
@@ -111,21 +116,14 @@ jobs:
 
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
-          if [ ! -x "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            exit 1
-          fi
-
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
           set -o pipefail
 
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --channel=3 \
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
-            "platforms;android-37.0" \
+            "platforms;android-37" \
             "build-tools;36.0.0"
-
-          test -d "$ANDROID_HOME/platforms/android-37.0"
 
       - name: Build HyperSpring
         shell: bash
@@ -134,7 +132,7 @@ jobs:
           cd "$PROJECT_DIR"
           gradle --no-daemon --stacktrace clean assembleDebug
 
-      - name: Upload debug APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: HyperSpring-debug
