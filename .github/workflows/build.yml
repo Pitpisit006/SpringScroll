@@ -41,8 +41,7 @@ jobs:
           ARCHIVE="HyperSpring-source.zip"
 
           if [ ! -f "$ARCHIVE" ]; then
-            echo "Missing $ARCHIVE"
-            find . -maxdepth 2 -type f -name '*.zip'
+            echo "ERROR: $ARCHIVE not found"
             exit 1
           fi
 
@@ -52,18 +51,58 @@ jobs:
           PROJECT_DIR="$(find source -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "settings.gradle.kts not found"
-            find source -maxdepth 4 -type f
+            echo "ERROR: settings.gradle.kts not found"
             exit 1
           fi
 
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "app/build.gradle.kts not found"
-            exit 1
-          fi
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Fix deprecated Kotlin compiler configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          project = Path(os.environ["PROJECT_DIR"])
+          gradle_file = project / "app" / "build.gradle.kts"
+
+          content = gradle_file.read_text()
+
+          pattern = r'(?m)^[ \t]*kotlinOptions\s*\{\s*jvmTarget\s*=\s*["\']17["\']\s*\}[ \t]*\n?'
+
+          content, count = re.subn(pattern, "", content)
+
+          if count == 0:
+              if "compilerOptions" not in content:
+                  raise SystemExit(
+                      "ERROR: Old kotlinOptions setting was not found."
+                  )
+              print("Kotlin compiler configuration already updated.")
+          else:
+              content += """
+
+          kotlin {
+              compilerOptions {
+                  jvmTarget.set(
+                      org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+                  )
+              }
+          }
+          """
+              gradle_file.write_text(content)
+              print("Updated deprecated Kotlin JVM target configuration.")
+
+          PY
+
+          echo "Updated Gradle configuration:"
+          tail -n 15 "$PROJECT_DIR/app/build.gradle.kts"
 
       - name: Prepare Android SDK
         shell: bash
@@ -73,8 +112,7 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
           if [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager not found"
-            find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager
+            echo "ERROR: sdkmanager not found"
             exit 1
           fi
 
@@ -94,7 +132,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon clean assembleDebug
+          gradle --no-daemon --stacktrace clean assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
