@@ -1,182 +1,54 @@
 
-name: HyperSpring Android Build
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
-  workflow_dispatch:
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
 
-permissions:
-  contents: read
+android {
+    namespace = "com.pitpisit006.hyperspring"
+    compileSdk = 36
 
-env:
-  ANDROID_HOME: /usr/local/lib/android/sdk
-  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    defaultConfig {
+        applicationId = "com.pitpisit006.hyperspring"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+    }
 
-jobs:
-  build:
-    name: Build HyperSpring APK
-    runs-on: ubuntu-latest
+    buildFeatures {
+        compose = true
+    }
 
-    steps:
-      # 1. Checkout
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
 
-      # 2. Java 17
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
 
-      # 3. Gradle cache
-      - name: Configure Gradle
-        uses: gradle/actions/setup-gradle@v4
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.03.00"))
 
-      # 4. Verify Android SDK tools
-      - name: Verify Android SDK
-        shell: bash
-        run: |
-          set -e
+    implementation("androidx.activity:activity-compose:1.12.2")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
 
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
 
-          if [ ! -f "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f
-            exit 1
-          fi
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
 
-          "$SDKMANAGER" --version
+    implementation("androidx.recyclerview:recyclerview:1.4.0")
 
-      # 5. Accept Android licenses
-      - name: Accept Android SDK licenses
-        shell: bash
-        run: |
-          set -e
-
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" \
-            --licenses || true
-
-      # 6. Install required SDK packages
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          set -e
-
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" \
-            --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
-
-      # 7. Extract source
-      - name: Extract HyperSpring source
-        shell: bash
-        run: |
-          set -e
-
-          test -f HyperSpring-source.zip
-
-          mkdir -p source
-
-          unzip -q HyperSpring-source.zip -d source
-
-          test -f source/HyperSpring/settings.gradle.kts
-          test -f source/HyperSpring/build.gradle.kts
-          test -f source/HyperSpring/app/build.gradle.kts
-
-          echo "Source extracted successfully"
-
-      # 8. Download Gradle 8.13
-      - name: Install Gradle 8.13
-        shell: bash
-        run: |
-          set -e
-
-          curl -fL \
-            https://services.gradle.org/distributions/gradle-8.13-bin.zip \
-            -o /tmp/gradle.zip
-
-          unzip -q /tmp/gradle.zip -d /tmp
-
-          /tmp/gradle-8.13/bin/gradle --version
-
-      # 9. Generate Gradle wrapper
-      - name: Generate Gradle wrapper
-        working-directory: source/HyperSpring
-        shell: bash
-        run: |
-          set -e
-
-          /tmp/gradle-8.13/bin/gradle wrapper \
-            --gradle-version 8.13 \
-            --distribution-type bin
-
-          chmod +x gradlew
-
-      # 10. Build application
-      - name: Build Debug APK
-        working-directory: source/HyperSpring
-        shell: bash
-        run: |
-          set -e
-
-          ./gradlew \
-            --no-daemon \
-            --stacktrace \
-            clean \
-            assembleDebug
-
-      # 11. Verify APK
-      - name: Verify APK
-        shell: bash
-        run: |
-          set -e
-
-          APK="source/HyperSpring/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -f "$APK" ]; then
-            echo "ERROR: APK not generated"
-            exit 1
-          fi
-
-          mkdir -p artifacts
-
-          cp "$APK" artifacts/HyperSpring-debug.apk
-
-          ls -lh artifacts/
-
-      # 12. Upload APK
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: HyperSpring-debug
-          path: artifacts/HyperSpring-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      # 13. Build summary
-      - name: Build Summary
-        if: success()
-        run: |
-          {
-            echo "# HyperSpring Build Successful"
-            echo ""
-            echo "- Java: 17"
-            echo "- Gradle: 8.13"
-            echo "- Android SDK: 36"
-            echo "- Build: Debug APK"
-            echo "- Artifact: HyperSpring-debug.apk"
-          } >> "$GITHUB_STEP_SUMMARY"
+    compileOnly("de.robv.android.xposed:api:82")
+}
