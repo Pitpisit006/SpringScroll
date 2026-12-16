@@ -36,9 +36,12 @@ kotlin {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.03.00"))
+    implementation(
+        platform("androidx.compose:compose-bom:2026.03.00")
+    )
 
     implementation("androidx.activity:activity-compose:1.12.2")
+
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
@@ -46,9 +49,12 @@ dependencies {
 
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
 
+    // Miuix UI
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
 
+    // RecyclerView
     implementation("androidx.recyclerview:recyclerview:1.4.0")
 
+    // Xposed API
     compileOnly("de.robv.android.xposed:api:82")
 }
