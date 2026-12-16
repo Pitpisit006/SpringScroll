@@ -1,46 +1,19 @@
-name: Android CI
+- name: Install Android SDK
+  shell: bash
+  run: |
+    set -euo pipefail
 
-on:
-  push:
-  pull_request:
-  workflow_dispatch:
+    SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
+      -type f -name sdkmanager | sort | tail -n 1)"
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+    echo "Using: $SDKMANAGER"
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+    "$SDKMANAGER" --list --channel=3 | grep -F "platforms;android-37" || {
+      echo "Android API 37 is not listed. Check the command-line tools version."
+      exit 1
+    }
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.3.1"
-
-      - name: Install Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found in the Android SDK."
-            exit 1
-          fi
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "platforms;android-37" "build-tools;36.0.0" "platform-tools"
-
-      - name: Extract project
-        run: |
-          mkdir -p source
-          unzip -q HyperSpring-source.zip -d source
-
-      - name: Build debug APK
-        run: gradle --no-daemon -p source/HyperSpring clean assembleDebug
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hyperspring-debug
-          path: source/HyperSpring/app/build/outputs/apk/debug/app-debug.apk
+    "$SDKMANAGER" --install --channel=3 \
+      "platform-tools" \
+      "platforms;android-37" \
+      "build-tools;36.0.0"
