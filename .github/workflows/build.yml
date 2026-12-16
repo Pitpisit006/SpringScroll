@@ -1,18 +1,28 @@
-name: Android CI
+
+name: HyperSpring Android Build
 
 on:
   push:
+    branches:
+      - main
+      - master
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build HyperSpring APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -27,39 +37,95 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="$(find . -maxdepth 1 -type f -name 'HyperSpring-source*.zip' | sort | head -n 1)"
-          if [ -z "$ARCHIVE" ]; then
-            echo "HyperSpring-source*.zip was not found in the repository root."
+
+          ARCHIVE="HyperSpring-source.zip"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "Missing $ARCHIVE in repository root."
+            echo "Available ZIP files:"
+            find . -maxdepth 1 -type f -name '*.zip'
             exit 1
           fi
+
           mkdir -p source
           unzip -q "$ARCHIVE" -d source
-          test -f source/HyperSpring/app/build.gradle.kts
 
-      - name: Install Android SDK
+          if [ ! -f source/HyperSpring/settings.gradle.kts ]; then
+            echo "HyperSpring settings.gradle.kts not found."
+            find source -maxdepth 3 -type f
+            exit 1
+          fi
+
+          if [ ! -f source/HyperSpring/app/build.gradle.kts ]; then
+            echo "App Gradle file not found."
+            exit 1
+          fi
+
+          echo "Source extracted successfully."
+
+      - name: Prepare Android SDK
         shell: bash
         run: |
           set -euo pipefail
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found under $ANDROID_HOME/cmdline-tools"
+
+          echo "Android SDK: $ANDROID_HOME"
+
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager not found at $SDKMANAGER"
+            find "$ANDROID_HOME/cmdline-tools" \
+              -type f -name sdkmanager -print
             exit 1
           fi
-          echo "Using SDK manager: $SDKMANAGER"
-          "$SDKMANAGER" --install --sdk_root="$ANDROID_HOME" "cmdline-tools;latest"
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          echo "SDK Manager version:"
+          "$SDKMANAGER" --version
+
+          echo "Removing duplicate command-line tools folder."
+          if [ -d "$ANDROID_HOME/cmdline-tools/latest-2" ]; then
+            rm -rf "$ANDROID_HOME/cmdline-tools/latest-2"
+          fi
+
+          echo "Accepting Android SDK licenses."
           set +o pipefail
-          yes | "$SDKMANAGER" --licenses >/dev/null
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          LICENSE_STATUS=$?
           set -o pipefail
-          "$SDKMANAGER" --update --sdk_root="$ANDROID_HOME"
-          "$SDKMANAGER" --install --sdk_root="$ANDROID_HOME" \
+
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "License acceptance failed."
+            exit 1
+          fi
+
+          echo "Updating SDK package metadata."
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --update
+
+          echo "Checking Android API 37 availability."
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            --list --channel=3 > sdk-packages.txt
+
+          if ! grep -Fq "platforms;android-37" sdk-packages.txt; then
+            echo "Android API 37 is missing from the SDK repository."
+            cat sdk-packages.txt
+            exit 1
+          fi
+
+          echo "Installing Android SDK packages."
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            --channel=3 \
             "platform-tools" \
             "platforms;android-37" \
             "build-tools;36.0.0"
 
-      - name: Build debug APK
+      - name: Build HyperSpring
         working-directory: source/HyperSpring
-        run: gradle --no-daemon clean assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gradle --no-daemon clean assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -67,3 +133,4 @@ jobs:
           name: HyperSpring-debug
           path: source/HyperSpring/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
