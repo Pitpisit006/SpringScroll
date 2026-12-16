@@ -1,19 +1,31 @@
-- name: Install Android SDK
-  shell: bash
-  run: |
-    set -euo pipefail
+name: Android Build
 
-    SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
-      -type f -name sdkmanager | sort | tail -n 1)"
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
-    echo "Using: $SDKMANAGER"
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-    "$SDKMANAGER" --list --channel=3 | grep -F "platforms;android-37" || {
-      echo "Android API 37 is not listed. Check the command-line tools version."
-      exit 1
-    }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    "$SDKMANAGER" --install --channel=3 \
-      "platform-tools" \
-      "platforms;android-37" \
-      "build-tools;36.0.0"
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort | tail -n 1)"
+
+          echo "Using: $SDKMANAGER"
+          "$SDKMANAGER" --list --channel=3
