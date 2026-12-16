@@ -1,15 +1,34 @@
 name: Build APK
+
 on: [push, workflow_dispatch]
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: unzip -q SpringScroll.zip
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: 8.9 }
-      - run: cd SpringScroll && gradle assembleRelease
-      - uses: actions/upload-artifact@v4
-        with: { name: SpringScroll, path: SpringScroll/app/build/outputs/apk/release/*.apk }
+build:
+runs-on: ubuntu-latest
+
+steps:
+  - name: Checkout repository
+    uses: actions/checkout@v4
+
+  - name: Setup Java
+    uses: actions/setup-java@v4
+    with:
+      distribution: temurin
+      java-version: '17'
+
+  - name: Setup Gradle
+    uses: gradle/actions/setup-gradle@v4
+    with:
+      gradle-version: '8.9'
+
+  - name: Build Release APK
+    run: |
+      chmod +x gradlew
+      ./gradlew assembleRelease
+
+  - name: Upload APK
+    uses: actions/upload-artifact@v4
+    with:
+      name: SpringScroll-Release
+      path: app/build/outputs/apk/release/*.apk
+      if-no-files-found: error
