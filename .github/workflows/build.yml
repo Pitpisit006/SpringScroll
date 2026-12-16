@@ -95,11 +95,11 @@ jobs:
 
               text = path.read_text()
 
-              # Update Android Gradle Plugin version.
+              # Update Android Gradle Plugin versions.
               text = text.replace("8.13.2", "9.1.0")
               text = text.replace("8.13.1", "9.1.0")
 
-              # Update compile SDK.
+              # Set Android compile SDK to 37.
               text = re.sub(
                   r'compileSdk\s*=\s*36\b',
                   'compileSdk = 37',
@@ -111,31 +111,16 @@ jobs:
                   text
               )
 
-              # Remove legacy Kotlin Android plugin declarations.
+              # Remove the entire legacy Kotlin Android plugin line.
               text = re.sub(
-                  r'(?m)^[ \t]*id\s*\(\s*["\']org\.jetbrains\.kotlin\.android["\']\s*\)\s*(?:apply\s+false)?[ \t]*\n?',
-                  '',
-                  text
-              )
-              text = re.sub(
-                  r'(?m)^[ \t]*id\s+["\']org\.jetbrains\.kotlin\.android["\']\s*(?:apply\s+false)?[ \t]*\n?',
-                  '',
-                  text
-              )
-              text = re.sub(
-                  r'(?m)^[ \t]*kotlin\s*\(\s*["\']android["\']\s*\)\s*(?:apply\s+false)?[ \t]*\n?',
-                  '',
-                  text
-              )
-              text = re.sub(
-                  r'(?m)^[ \t]*alias\s*\(\s*libs\.plugins\.kotlin\.android\s*\)\s*(?:apply\s+false)?[ \t]*\n?',
+                  r"""(?m)^[ \t]*(?:id\s*\(\s*["']org\.jetbrains\.kotlin\.android["']\s*\)|id\s+["']org\.jetbrains\.kotlin\.android["']|kotlin\s*\(\s*["']android["']\s*\)|alias\s*\(\s*libs\.plugins\.kotlin\.android\s*\))[^\r\n]*\r?\n?""",
                   '',
                   text
               )
 
               path.write_text(text)
 
-          # Remove legacy jvmTarget configuration.
+          # Update app Kotlin compiler configuration.
           app_gradle = root / "app" / "build.gradle.kts"
           text = app_gradle.read_text()
 
@@ -145,7 +130,6 @@ jobs:
               text
           )
 
-          # Configure JVM 17 for Kotlin compilation.
           if "compilerOptions" not in text:
               text += """
 
@@ -159,6 +143,20 @@ jobs:
           """
 
           app_gradle.write_text(text)
+
+          # Fail early if a Kotlin Android plugin declaration remains.
+          for path in root.rglob("*"):
+              if path.suffix not in (".gradle", ".kts", ".toml"):
+                  continue
+
+              content = path.read_text()
+              if re.search(
+                  r'org\.jetbrains\.kotlin\.android|libs\.plugins\.kotlin\.android',
+                  content
+              ):
+                  raise SystemExit(
+                      f"Legacy Kotlin Android plugin reference remains: {path}"
+                  )
 
           print("Android build configuration updated.")
           PY
@@ -186,7 +184,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          find "$PROJECT_DIR" -type f -path "*/build/outputs/apk/debug/*.apk" -print -quit | grep -q .
+          APK="$(find "$PROJECT_DIR" -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
+            -print -quit)"
+
+          test -n "$APK"
+          echo "APK created: $APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
