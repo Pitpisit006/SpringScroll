@@ -38,13 +38,7 @@ jobs:
           set -euo pipefail
 
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found."
-            exit 1
-          fi
-
-          echo "Using: $SDKMANAGER"
+          test -n "$SDKMANAGER"
 
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
@@ -83,7 +77,7 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Update Android build configuration
+      - name: Fix Android build configuration
         shell: bash
         run: |
           set -euo pipefail
@@ -101,32 +95,57 @@ jobs:
 
               text = path.read_text()
 
+              # Update Android Gradle Plugin version.
               text = text.replace("8.13.2", "9.1.0")
               text = text.replace("8.13.1", "9.1.0")
 
+              # Update compile SDK.
               text = re.sub(
                   r'compileSdk\s*=\s*36\b',
                   'compileSdk = 37',
                   text
               )
-
               text = re.sub(
                   r'compileSdk\s*\(\s*36\s*\)',
                   'compileSdk(37)',
                   text
               )
 
+              # Remove legacy Kotlin Android plugin declarations.
+              text = re.sub(
+                  r'(?m)^[ \t]*id\s*\(\s*["\']org\.jetbrains\.kotlin\.android["\']\s*\)\s*(?:apply\s+false)?[ \t]*\n?',
+                  '',
+                  text
+              )
+              text = re.sub(
+                  r'(?m)^[ \t]*id\s+["\']org\.jetbrains\.kotlin\.android["\']\s*(?:apply\s+false)?[ \t]*\n?',
+                  '',
+                  text
+              )
+              text = re.sub(
+                  r'(?m)^[ \t]*kotlin\s*\(\s*["\']android["\']\s*\)\s*(?:apply\s+false)?[ \t]*\n?',
+                  '',
+                  text
+              )
+              text = re.sub(
+                  r'(?m)^[ \t]*alias\s*\(\s*libs\.plugins\.kotlin\.android\s*\)\s*(?:apply\s+false)?[ \t]*\n?',
+                  '',
+                  text
+              )
+
               path.write_text(text)
 
+          # Remove legacy jvmTarget configuration.
           app_gradle = root / "app" / "build.gradle.kts"
           text = app_gradle.read_text()
 
           text = re.sub(
-              r'(?m)^[ \t]*kotlinOptions\s*\{\s*jvmTarget\s*=\s*["\']17["\']\s*\}[ \t]*\n?',
+              r'(?m)^[ \t]*kotlinOptions\s*\{[^}]*\}[ \t]*\n?',
               '',
               text
           )
 
+          # Configure JVM 17 for Kotlin compilation.
           if "compilerOptions" not in text:
               text += """
 
@@ -140,7 +159,8 @@ jobs:
           """
 
           app_gradle.write_text(text)
-          print("Build configuration updated.")
+
+          print("Android build configuration updated.")
           PY
 
       - name: Verify Android SDK
@@ -160,6 +180,13 @@ jobs:
 
           cd "$PROJECT_DIR"
           gradle --no-daemon --stacktrace clean assembleDebug
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          find "$PROJECT_DIR" -type f -path "*/build/outputs/apk/debug/*.apk" -print -quit | grep -q .
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
