@@ -23,27 +23,49 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Extract Android project
+        shell: bash
+        run: |
+          set -e
+
+          ZIP="SpringScroll-2.0.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: $ZIP not found"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/SpringScroll"
+
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/SpringScroll"
+
+          echo "ZIP extracted successfully"
+
+          find "$RUNNER_TEMP/SpringScroll" \
+            -maxdepth 4 -type f | head -100
+
       - name: Find Android project
         shell: bash
         run: |
           set -e
 
-          SETTINGS=$(find . \
+          SETTINGS=$(find "$RUNNER_TEMP/SpringScroll" \
             -type f \
             \( -name settings.gradle -o -name settings.gradle.kts \) \
             -not -path '*/.gradle/*' \
             -print -quit)
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERROR: settings.gradle not found"
-            find . -maxdepth 5 -type f
+            echo "ERROR: Android Gradle project not found inside ZIP"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$SETTINGS")
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Found project: $PROJECT_DIR"
+          echo "Android project: $PROJECT_DIR"
+
           ls -la "$PROJECT_DIR"
 
       - name: Setup Gradle
@@ -55,14 +77,15 @@ jobs:
           set -e
           cd "$PROJECT_DIR"
 
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew --no-daemon clean assembleRelease
-          else
-            echo "ERROR: gradlew is missing."
-            echo "Please add the Gradle Wrapper to your repository."
+          if [ ! -f gradlew ]; then
+            echo "ERROR: Gradle Wrapper missing from Android project"
+            find . -maxdepth 4 -type f
             exit 1
           fi
+
+          chmod +x gradlew
+
+          ./gradlew --no-daemon clean assembleRelease
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
