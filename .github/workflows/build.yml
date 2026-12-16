@@ -1,16 +1,15 @@
-name: Android Build
+name: Android CI
 
 on:
   push:
-    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Java
@@ -19,13 +18,52 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Extract HyperSpring source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="$(find . -maxdepth 1 -type f -name 'HyperSpring-source*.zip' | sort | head -n 1)"
+          if [ -z "$ARCHIVE" ]; then
+            echo "HyperSpring-source*.zip was not found in the repository root."
+            exit 1
+          fi
+          mkdir -p source
+          unzip -q "$ARCHIVE" -d source
+          test -f source/HyperSpring/app/build.gradle.kts
+
       - name: Install Android SDK
         shell: bash
         run: |
           set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found under $ANDROID_HOME/cmdline-tools"
+            exit 1
+          fi
+          echo "Using SDK manager: $SDKMANAGER"
+          "$SDKMANAGER" --install --sdk_root="$ANDROID_HOME" "cmdline-tools;latest"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --update --sdk_root="$ANDROID_HOME"
+          "$SDKMANAGER" --install --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;36.0.0"
 
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
-            -type f -name sdkmanager | sort | tail -n 1)"
+      - name: Build debug APK
+        working-directory: source/HyperSpring
+        run: gradle --no-daemon clean assembleDebug
 
-          echo "Using: $SDKMANAGER"
-          "$SDKMANAGER" --list --channel=3
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperSpring-debug
+          path: source/HyperSpring/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
