@@ -1,16 +1,14 @@
 name: Build APK
-
-on:
-push:
-workflow_dispatch:
+'on':
+push: null
+workflow_dispatch: null
 
 jobs:
 build:
 runs-on: ubuntu-latest
-
 steps:
-  - name: Checkout
-    uses: actions/checkout@v4
+- name: Checkout
+uses: actions/checkout@v4
 
   - name: Setup Java
     uses: actions/setup-java@v4
@@ -24,9 +22,7 @@ steps:
       gradle-version: '8.9'
 
   - name: Build APK
-    run: |
-      chmod +x gradlew
-      ./gradlew assembleRelease
+    run: ./gradlew assembleRelease
 
   - name: Upload APK
     uses: actions/upload-artifact@v4
