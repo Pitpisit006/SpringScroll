@@ -5,15 +5,17 @@ on:
   push:
     branches:
       - main
-
   pull_request:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
 jobs:
   build:
@@ -21,119 +23,115 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository
+      # 1. Checkout
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Install Java
-      - name: Set up Java 17
+      # 2. Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Set up Gradle
-      - name: Set up Gradle 8.13
+      # 3. Gradle cache
+      - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
 
-      # 4. Set up Android SDK
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      # 5. Install Android SDK packages
-      - name: Install SDK packages
-        shell: bash
-        run: |
-          set -e
-
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
-
-          yes | sdkmanager --licenses || true
-
-      # 6. Extract source ZIP
-      - name: Extract HyperSpring source
-        shell: bash
-        run: |
-          set -e
-
-          if [ ! -f "HyperSpring-source.zip" ]; then
-            echo "ERROR: HyperSpring-source.zip not found"
-            exit 1
-          fi
-
-          mkdir -p source
-
-          unzip -q HyperSpring-source.zip -d source
-
-          echo "Extracted source:"
-          find source -maxdepth 3 -type f | sort
-
-      # 7. Locate actual Gradle project
-      - name: Locate Gradle project
-        shell: bash
-        run: |
-          set -e
-
-          SETTINGS=$(find source -type f \
-            \( -name settings.gradle \
-            -o -name settings.gradle.kts \) \
-            -print -quit)
-
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: Gradle settings file not found"
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$SETTINGS")
-
-          if [ ! -f "$PROJECT_DIR/build.gradle.kts" ] && \
-             [ ! -f "$PROJECT_DIR/build.gradle" ]; then
-            echo "ERROR: Root Gradle build file not found"
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Gradle project: $PROJECT_DIR"
-
-      # 8. Generate Gradle wrapper
-      - name: Generate Gradle wrapper
-        shell: bash
-        run: |
-          set -e
-
-          cd "$PROJECT_DIR"
-
-          gradle wrapper \
-            --gradle-version 8.13 \
-            --distribution-type bin
-
-          chmod +x gradlew
-
-          echo "Gradle wrapper generated successfully"
-
-      # 9. Validate Android SDK
+      # 4. Verify Android SDK tools
       - name: Verify Android SDK
         shell: bash
         run: |
           set -e
 
-          sdkmanager --list_installed
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
-          echo "Android SDK ready"
+          if [ ! -f "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f
+            exit 1
+          fi
 
-      # 10. Build APK
-      - name: Build Debug APK
+          "$SDKMANAGER" --version
+
+      # 5. Accept Android licenses
+      - name: Accept Android SDK licenses
         shell: bash
         run: |
           set -e
 
-          cd "$PROJECT_DIR"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --licenses || true
+
+      # 6. Install required SDK packages
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -e
+
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      # 7. Extract source
+      - name: Extract HyperSpring source
+        shell: bash
+        run: |
+          set -e
+
+          test -f HyperSpring-source.zip
+
+          mkdir -p source
+
+          unzip -q HyperSpring-source.zip -d source
+
+          test -f source/HyperSpring/settings.gradle.kts
+          test -f source/HyperSpring/build.gradle.kts
+          test -f source/HyperSpring/app/build.gradle.kts
+
+          echo "Source extracted successfully"
+
+      # 8. Download Gradle 8.13
+      - name: Install Gradle 8.13
+        shell: bash
+        run: |
+          set -e
+
+          curl -fL \
+            https://services.gradle.org/distributions/gradle-8.13-bin.zip \
+            -o /tmp/gradle.zip
+
+          unzip -q /tmp/gradle.zip -d /tmp
+
+          /tmp/gradle-8.13/bin/gradle --version
+
+      # 9. Generate Gradle wrapper
+      - name: Generate Gradle wrapper
+        working-directory: source/HyperSpring
+        shell: bash
+        run: |
+          set -e
+
+          /tmp/gradle-8.13/bin/gradle wrapper \
+            --gradle-version 8.13 \
+            --distribution-type bin
+
+          chmod +x gradlew
+
+      # 10. Build application
+      - name: Build Debug APK
+        working-directory: source/HyperSpring
+        shell: bash
+        run: |
+          set -e
 
           ./gradlew \
             --no-daemon \
@@ -147,20 +145,21 @@ jobs:
         run: |
           set -e
 
-          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          APK="source/HyperSpring/app/build/outputs/apk/debug/app-debug.apk"
 
           if [ ! -f "$APK" ]; then
-            echo "ERROR: APK was not generated"
+            echo "ERROR: APK not generated"
             exit 1
           fi
 
-          ls -lh "$APK"
-
           mkdir -p artifacts
+
           cp "$APK" artifacts/HyperSpring-debug.apk
 
+          ls -lh artifacts/
+
       # 12. Upload APK
-      - name: Upload Debug APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: HyperSpring-debug
@@ -172,10 +171,12 @@ jobs:
       - name: Build Summary
         if: success()
         run: |
-          echo "## HyperSpring Build Successful" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Gradle: 8.13" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Java: 17" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Android SDK: 36" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Build: Debug APK" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Artifact: HyperSpring-debug.apk" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "# HyperSpring Build Successful"
+            echo ""
+            echo "- Java: 17"
+            echo "- Gradle: 8.13"
+            echo "- Android SDK: 36"
+            echo "- Build: Debug APK"
+            echo "- Artifact: HyperSpring-debug.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
